@@ -836,17 +836,12 @@ async def sweep_setups(
 ) -> SignalResult:
     """Scan multiple tickers and rank the best options opportunities."""
     try:
-        from mcp_server.screener import run_stock_screen
+        from mcp_server.universe import default_candidates
 
         max_tickers = min(max_tickers, 10)
 
         if not tickers:
-            try:
-                screen_result = await run_stock_screen(preset="most_active", limit=max_tickers)
-                tickers = [r.get("ticker", "") for r in screen_result.get("results", []) if r.get("ticker")]
-                tickers = tickers[:max_tickers]
-            except Exception:
-                tickers = ["SPY", "QQQ", "AAPL", "TSLA", "NVDA"]
+            tickers = await default_candidates(limit=max_tickers)
         else:
             tickers = [t.strip().upper() for t in tickers[:max_tickers]]
 

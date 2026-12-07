@@ -13,7 +13,7 @@ import pandas as pd
 from mcp_server.cache import smart_cache
 from mcp_server.schema import SignalResult
 from mcp_server.fundamentals import get_fundamentals
-from mcp_server.screener import run_stock_screen
+from mcp_server.universe import default_candidates
 from mcp_server.market_top import detect_market_top
 
 logger = logging.getLogger(__name__)
@@ -28,11 +28,7 @@ async def screen_canslim(
     try:
         # 1. Discover tickers if not provided
         if not tickers:
-            try:
-                screen_res = await run_stock_screen(preset="bullish_ema_stack", limit=max_tickers)
-                tickers = [item["ticker"] for item in screen_res]
-            except Exception:
-                tickers = ["AAPL", "NVDA", "TSLA", "MSFT", "META", "AMZN", "GOOGL", "NFLX"]
+            tickers = await default_candidates(limit=max_tickers)
         
         if not tickers:
             return SignalResult.error_msg("No tickers provided or found.")

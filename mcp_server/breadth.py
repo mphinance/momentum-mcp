@@ -1,6 +1,7 @@
 """
 Market Breadth Analyzer — Quantitative breadth health scoring.
-Uses ETF proxies and screener data to measure market participation.
+Uses ETF ratios, VIX term structure and a fixed large-cap universe
+(mcp_server/universe.py) to measure market participation.
 """
 from __future__ import annotations
 import asyncio
@@ -9,7 +10,7 @@ import pandas as pd
 from typing import Any
 from mcp_server.schema import SignalResult
 from mcp_server.data import get_historical_data
-from mcp_server.screener import run_stock_screen, run_custom_screen
+from mcp_server.universe import participation
 
 logger = logging.getLogger(__name__)
 
@@ -46,36 +47,30 @@ async def analyze_breadth() -> SignalResult:
                 logger.debug(f"Ratio trend failed for {a}/{b}: {e}")
                 return 10
 
-        async def _get_nh_nl_proxy():
+        async def _participation_scores():
+            """(new-highs-vs-lows score, % above 50d score, raw stats); None when unavailable."""
             try:
-                # Use EMA stack presets as proxies for New Highs vs New Lows participation
-                bulls = await run_stock_screen(preset="bullish_ema_stack", limit=100)
-                bears = await run_stock_screen(preset="bearish_ema_stack", limit=100)
-                b_count = len(bulls)
-                r_count = len(bears)
-                
-                if b_count > r_count * 2: return 20
-                if b_count > r_count: return 15
-                if r_count > b_count * 2: return 0
-                if r_count > b_count: return 5
-                return 10
+                p = await participation()
             except Exception as e:
-                logger.debug(f"NH/NL proxy failed: {e}")
-                return 10
-
-        async def _get_above_50d():
-            try:
-                # Direct check of components above 50d MA proxy
-                res = await run_custom_screen(filters=[{"field": "close", "operation": ">", "value": "SMA50"}], limit=100)
-                count = len(res)
-                if count >= 80: return 20
-                if count >= 60: return 16
-                if count >= 40: return 12
-                if count >= 20: return 6
-                return 2
-            except Exception as e:
-                logger.debug(f"Above 50d proxy failed: {e}")
-                return 10
+                logger.warning(f"Universe participation failed: {e}")
+                return None, None, None
+            if not p.get("universe_size"):
+                return None, None, None
+            hi, lo = p["near_52w_high"], p["near_52w_low"]
+            if hi > lo * 2: nh = 20
+            elif hi > lo: nh = 15
+            elif lo > hi * 2: nh = 0
+            elif lo > hi: nh = 5
+            else: nh = 10
+            pct = p["pct_above_50d"]
+            if pct >= 80: a50 = 20
+            elif pct >= 60: a50 = 16
+            elif pct >= 40: a50 = 12
+            elif pct >= 20: a50 = 6
+            else: a50 = 2
+            stats = {k: p[k] for k in ("universe_size", "pct_above_50d", "near_52w_high", "near_52w_low",
+                                        "bullish_ema_stack", "bearish_ema_stack")}
+            return nh, a50, stats
 
         async def _get_vix_term():
             try:
@@ -99,12 +94,15 @@ async def analyze_breadth() -> SignalResult:
         results = await asyncio.gather(
             _get_ratio_trend("RSP", "SPY"),
             _get_ratio_trend("IWM", "SPY"),
-            _get_nh_nl_proxy(),
-            _get_above_50d(),
+            _participation_scores(),
             _get_vix_term()
         )
-        
-        score = sum(results)
+        nh_score, a50_score, part_stats = results[2]
+        results = [results[0], results[1], nh_score, a50_score, results[3]]
+        # A component we could not measure is left out and the rest rescaled,
+        # rather than scored as a made-up "neutral" 10.
+        measured = [r for r in results if r is not None]
+        score = round(sum(measured) * 100 / (20 * len(measured))) if measured else 0
         score = min(100, max(0, score))
         
         verdict = "Neutral"
@@ -121,9 +119,12 @@ async def analyze_breadth() -> SignalResult:
                 "rsp_vs_spy_trend": "Bullish" if results[0] == 20 else "Bearish" if results[0] == 0 else "Neutral",
                 "iwm_vs_spy_trend": "Bullish" if results[1] == 20 else "Bearish" if results[1] == 0 else "Neutral",
                 "nh_nl_score": results[2],
-                "above_50d_proxy_score": results[3],
+                "above_50d_score": results[3],
                 "vix_term_score": results[4]
             },
+            "participation": part_stats,
+            "components_unavailable": [n for n, r in zip(
+                ["rsp_vs_spy", "iwm_vs_spy", "nh_nl", "above_50d", "vix_term"], results) if r is None],
             "summary": f"Market Breadth Health: {verdict} ({score}/100)."
         })
 

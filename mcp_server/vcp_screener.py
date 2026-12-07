@@ -14,7 +14,7 @@ import numpy as np
 from mcp_server.cache import smart_cache
 from mcp_server.schema import SignalResult
 from mcp_server.data import get_historical_data
-from mcp_server.screener import run_stock_screen
+from mcp_server.universe import default_candidates
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +27,7 @@ async def screen_vcp(
     try:
         # 1. Discover tickers if not provided
         if not tickers:
-            screen_res = await run_stock_screen(preset="bullish_ema_stack", limit=max_tickers)
-            tickers = [item["ticker"] for item in screen_res]
+            tickers = await default_candidates(limit=max_tickers)
         
         if not tickers:
             return SignalResult.error_msg("No tickers provided or found via screen.")

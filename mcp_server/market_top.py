@@ -16,8 +16,8 @@ import pandas as pd
 from mcp_server.cache import smart_cache
 from mcp_server.schema import SignalResult
 from mcp_server.data import get_historical_data
-from mcp_server.screener import run_stock_screen
-from mcp_server.traderdaddy import get_sector_flow
+from mcp_server.universe import participation
+from mcp_server.tradermatrix import get_sector_flow
 
 logger = logging.getLogger(__name__)
 
@@ -74,25 +74,27 @@ async def detect_market_top() -> SignalResult:
             dist_days[ticker] = count
             stalling_days[ticker] = stall_count
 
-        # 4. Leading Stock Health (current count)
-        # Fetch current count of stocks in momentum/uptrend presets
-        current_leaders = 0
+        # 4. Leading Stock Health: large caps in a bullish EMA stack (8>21>34>55),
+        # out of the fixed universe in mcp_server/universe.py (~100 names).
+        current_leaders = None
+        universe_size = None
         try:
-            screen_momentum = await run_stock_screen(preset="high_momentum", limit=100)
-            screen_ema = await run_stock_screen(preset="bullish_ema_stack", limit=100)
-            unique_leaders = set([s["ticker"] for s in screen_momentum] + [s["ticker"] for s in screen_ema])
-            current_leaders = len(unique_leaders)
+            p = await participation()
+            universe_size = p["universe_size"] or None
+            if universe_size:
+                current_leaders = p["bullish_ema_stack"]
         except Exception as e:
-            logger.debug(f"Leader count failed: {e}")
-            current_leaders = 40 # Fallback "healthy" number
-            
-        # Heuristic: declining leadership often precedes market tops
-        # Without historical persistence, we use a baseline of 40
+            logger.warning(f"Leader count failed: {e}")
+
+        # Declining leadership often precedes market tops. Thresholds are on a
+        # per-100 basis; unmeasured leadership scores 0, never a guessed value.
         deterioration_score = 0
-        if current_leaders < 20:
-            deterioration_score = 25
-        elif current_leaders < 35:
-            deterioration_score = 10
+        if current_leaders is not None:
+            per_100 = current_leaders * 100 / universe_size
+            if per_100 < 20:
+                deterioration_score = 25
+            elif per_100 < 35:
+                deterioration_score = 10
 
         # 5. Defensive Rotation (from sector flow)
         rotation_score = 0
@@ -138,7 +140,7 @@ async def detect_market_top() -> SignalResult:
         summary_parts = [
             f"Market Top Detection: {verdict} (Score: {total_score}/100)",
             f"Max Dist Days: {max_dist} (last 25 sessions)",
-            f"Leadership: {current_leaders} stocks in momentum setups"
+            f"Leadership: {current_leaders}/{universe_size} large caps in a bullish EMA stack" if current_leaders is not None else "Leadership: unavailable"
         ]
         if rotation_score > 0:
             summary_parts.append("⚠️ Defensive sector rotation detected in options flow.")
@@ -149,6 +151,7 @@ async def detect_market_top() -> SignalResult:
             "distribution_days": dist_days,
             "stalling_days": stalling_days,
             "leader_count_now": current_leaders,
+            "leader_universe_size": universe_size,
             "defensive_rotation_detected": rotation_score > 0,
             "summary": " | ".join(summary_parts)
         })
