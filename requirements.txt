@@ -15,7 +15,7 @@ pandas>=2.0
 
 
 # Candlestick chart rendering
-mplfinance>=0.12
+mplfinance==0.12.10b0  # only pre-releases exist on PyPI; pip skips them for ">=" specs
 six  # mplfinance imports it without declaring it (last release 2023)
 matplotlib>=3.7
 
