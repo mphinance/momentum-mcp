@@ -74,9 +74,9 @@ async def check_risk_flags(
         elif pct > 50:
             flags.append(f"⚠️ Position is {pct:.0f}% of your budget — consider sizing down")
 
-    # --- 5. Institutional flow sentiment (TraderDaddy) ---
+    # --- 5. Institutional flow sentiment (TraderMatrix) ---
     try:
-        from mcp_server.traderdaddy import get_ticker_flow
+        from mcp_server.tradermatrix import get_ticker_flow
         flow = await get_ticker_flow(ticker, limit=5)
         if isinstance(flow, dict):
             trades = flow.get("trades", flow if isinstance(flow, list) else [])
@@ -92,9 +92,9 @@ async def check_risk_flags(
     except Exception as e:
         logger.debug("Ticker flow check failed for %s: %s", ticker, e)
 
-    # --- 6. GEX regime (TraderDaddy) ---
+    # --- 6. GEX regime (TraderMatrix) ---
     try:
-        from mcp_server.traderdaddy import get_ticker_gex
+        from mcp_server.tradermatrix import get_ticker_gex
         gex = await get_ticker_gex(ticker)
         if isinstance(gex, dict) and not gex.get("error"):
             regime = gex.get("regime", "")
@@ -103,9 +103,9 @@ async def check_risk_flags(
     except Exception as e:
         logger.debug("GEX check failed for %s: %s", ticker, e)
 
-    # --- 7. Pre-earnings institutional positioning (TraderDaddy) ---
+    # --- 7. Pre-earnings institutional positioning (TraderMatrix) ---
     try:
-        from mcp_server.traderdaddy import get_ticker_earnings_flow
+        from mcp_server.tradermatrix import get_ticker_earnings_flow
         ef = await get_ticker_earnings_flow(ticker)
         if isinstance(ef, dict) and not ef.get("error"):
             flows = ef.get("flows", [])

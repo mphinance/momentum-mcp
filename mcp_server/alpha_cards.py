@@ -19,7 +19,6 @@ logger = logging.getLogger(__name__)
 def generate_alpha_card(
     ticker: str,
     technicals: dict[str, Any] | None = None,
-    tv_analysis: dict[str, Any] | None = None,
     sam_take: str = "",
 ) -> str:
     """Generate a shareable HTML Alpha Card for a ticker."""
@@ -58,28 +57,13 @@ def generate_alpha_card(
         for period in [50, 100, 200]:
             sma_levels[period] = _fmt(technicals.get(f"sma_{period}"), 2)
 
-    # ── TradingView consensus ──
-    tv_rec = "—"
-    tv_ma_rec = "—"
-    tv_osc_rec = "—"
-    tv_buy = tv_sell = tv_neutral = 0
-
-    if tv_analysis and "recommendation" in tv_analysis:
-        tv_rec = tv_analysis["recommendation"]
-        tv_summary = tv_analysis.get("summary", {})
-        tv_buy = tv_summary.get("buy", 0)
-        tv_sell = tv_summary.get("sell", 0)
-        tv_neutral = tv_summary.get("neutral", 0)
-        tv_ma_rec = tv_analysis.get("moving_averages", {}).get("recommendation", "—")
-        tv_osc_rec = tv_analysis.get("oscillators", {}).get("recommendation", "—")
-
-        indicators = tv_analysis.get("indicators", {})
-        if price in ("—", "$?", "$None"):
-            price = f"${indicators.get('close', '?')}"
-        if rsi_val == "—":
-            tv_rsi = indicators.get("RSI")
-            if tv_rsi is not None:
-                rsi_val = f"{round(float(tv_rsi), 1)}"
+    # ── Indicator consensus, voted from our own technicals ──
+    cons = indicator_consensus(technicals or {})
+    tv_rec = cons["recommendation"]
+    tv_buy, tv_sell, tv_neutral = cons["buy"], cons["sell"], cons["neutral"]
+    tv_ma_rec = cons["moving_averages"]
+    tv_osc_rec = cons["oscillators"]
+    n_votes = tv_buy + tv_sell + tv_neutral
 
     rec_color = _rec_color(tv_rec)
     rsi_color = _rsi_color(rsi_val)
@@ -154,7 +138,7 @@ def generate_alpha_card(
 
     <!-- Consensus -->
     <div style="margin-bottom:18px">
-        <div style="font-size:9px;color:#555;font-weight:700;letter-spacing:2px;margin-bottom:10px;text-transform:uppercase">26-Indicator Consensus</div>
+        <div style="font-size:9px;color:#555;font-weight:700;letter-spacing:2px;margin-bottom:10px;text-transform:uppercase">{n_votes}-Indicator Consensus</div>
         <!-- Gradient consensus bar -->
         <div style="display:flex;height:6px;border-radius:3px;overflow:hidden;margin-bottom:10px;background:#111">
             <div style="width:{buy_pct}%;background:linear-gradient(90deg,#00ff41,#22c55e)"></div>
@@ -297,7 +281,7 @@ def generate_alpha_card(
 
     <!-- Footer -->
     <div style="text-align:center;font-size:8px;color:#333;letter-spacing:2px;font-weight:600">
-        ALPHA CARD · TRADERLADY × TRADERDADDY PRO
+        ALPHA CARD · MOMENTUM × TRADERMATRIX
     </div>
 </div>
 """
@@ -322,6 +306,64 @@ def _to_pct(val: str, low: float, high: float) -> int:
         return max(0, min(100, int((v - low) / (high - low) * 100)))
     except (ValueError, TypeError):
         return 0
+
+
+def _rate(buy: int, sell: int, total: int) -> str:
+    if not total:
+        return "—"
+    score = (buy - sell) / total
+    if score > 0.5:
+        return "STRONG_BUY"
+    if score > 0.1:
+        return "BUY"
+    if score < -0.5:
+        return "STRONG_SELL"
+    if score < -0.1:
+        return "SELL"
+    return "NEUTRAL"
+
+
+def indicator_consensus(t: dict[str, Any]) -> dict[str, Any]:
+    """Buy/sell/neutral votes from analyze_technicals output.
+
+    Each moving average votes on price vs the average, each oscillator on its textbook thresholds, and the overall
+    call is (buys - sells) / votes. Indicators that came back None don't vote.
+    """
+    close = t.get("close")
+    ma_votes: list[int] = []
+    if close is not None:
+        for key in ("ema_8", "ema_21", "ema_34", "ema_55", "ema_89", "sma_50", "sma_100", "sma_200"):
+            v = t.get(key)
+            if v is not None:
+                ma_votes.append(1 if close > v else -1)
+
+    osc_votes: list[int] = []
+
+    def band(v, buy_below, sell_above):
+        if v is not None:
+            osc_votes.append(1 if v < buy_below else -1 if v > sell_above else 0)
+
+    band(t.get("rsi_14"), 30, 70)
+    band(t.get("stoch_k"), 20, 80)
+    band(t.get("williams_r_14"), -80, -20)
+    band(t.get("cci_20"), -100, 100)
+    if t.get("macd") is not None and t.get("macd_signal") is not None:
+        osc_votes.append(1 if t["macd"] > t["macd_signal"] else -1)
+    if t.get("plus_di") is not None and t.get("minus_di") is not None and t.get("adx_14") is not None:
+        osc_votes.append(0 if t["adx_14"] < 20 else (1 if t["plus_di"] > t["minus_di"] else -1))
+
+    def tally(votes):
+        return votes.count(1), votes.count(-1), votes.count(0)
+
+    mb, ms, mn = tally(ma_votes)
+    ob, os_, on = tally(osc_votes)
+    buy, sell, neutral = mb + ob, ms + os_, mn + on
+    return {
+        "recommendation": _rate(buy, sell, buy + sell + neutral),
+        "buy": buy, "sell": sell, "neutral": neutral,
+        "moving_averages": _rate(mb, ms, len(ma_votes)),
+        "oscillators": _rate(ob, os_, len(osc_votes)),
+    }
 
 
 def _rec_color(rec: str) -> str:

@@ -1,7 +1,7 @@
 """
-TraderDaddy Pro Agent API Client
+TraderMatrix Agent API Client
 
-Async HTTP client for the TraderDaddy Agent API endpoints.
+Async HTTP client for the TraderMatrix Agent API endpoints.
 Handles JWT authentication, token refresh, and rate-limit retries.
 
 All routes live under /api/agent/ and require superuser JWT.
@@ -40,7 +40,7 @@ def _get_client() -> httpx.AsyncClient:
             timeout=30,
             limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
         )
-        logger.info("TraderDaddy: singleton HTTP client created")
+        logger.info("TraderMatrix: singleton HTTP client created")
     return _http_client
 
 
@@ -84,12 +84,12 @@ def _circuit_check() -> str | None:
     if now >= _circuit["open_until"]:
         # Backoff expired → transition to HALF_OPEN, let one request through
         _circuit["state"] = "HALF_OPEN"
-        logger.info("TraderDaddy: circuit breaker → HALF_OPEN (testing with probe request)")
+        logger.info("TraderMatrix: circuit breaker → HALF_OPEN (testing with probe request)")
         return None
 
     remaining = int(_circuit["open_until"] - now)
     return (
-        f"TraderDaddy API is temporarily unavailable "
+        f"TraderMatrix API is temporarily unavailable "
         f"(circuit OPEN, auto-retry in {remaining}s). Sam's got the rest covered."
     )
 
@@ -106,7 +106,7 @@ def _circuit_record_failure():
         _circuit["open_until"] = now + duration
         _circuit["last_failure"] = now
         logger.warning(
-            "TraderDaddy: HALF_OPEN probe FAILED → OPEN for %ds (multiplier=%d)",
+            "TraderMatrix: HALF_OPEN probe FAILED → OPEN for %ds (multiplier=%d)",
             duration, _circuit["backoff_multiplier"],
         )
         return
@@ -120,7 +120,7 @@ def _circuit_record_failure():
         _circuit["state"] = "OPEN"
         _circuit["open_until"] = now + duration
         logger.warning(
-            "TraderDaddy: circuit breaker CLOSED → OPEN for %ds (%d failures, multiplier=%d)",
+            "TraderMatrix: circuit breaker CLOSED → OPEN for %ds (%d failures, multiplier=%d)",
             duration, _circuit["failures"], _circuit["backoff_multiplier"],
         )
 
@@ -133,7 +133,7 @@ def _circuit_record_success():
         _circuit["failures"] = 0
         _circuit["backoff_multiplier"] = max(1, _circuit["backoff_multiplier"] // 2)
         logger.info(
-            "TraderDaddy: HALF_OPEN probe succeeded → CLOSED (multiplier=%d)",
+            "TraderMatrix: HALF_OPEN probe succeeded → CLOSED (multiplier=%d)",
             _circuit["backoff_multiplier"],
         )
         return
@@ -159,14 +159,14 @@ _token_cache: dict[str, Any] = {
 async def _login() -> str:
     """Authenticate and cache JWT tokens."""
     client = _get_client()
-    base = os.getenv("TRADERDADDY_API_URL", "").rstrip("/")
-    email = os.getenv("TRADERDADDY_EMAIL", "")
-    password = os.getenv("TRADERDADDY_PASSWORD", "")
+    base = os.getenv("TRADERMATRIX_API_URL", "").rstrip("/")
+    email = os.getenv("TRADERMATRIX_EMAIL", "")
+    password = os.getenv("TRADERMATRIX_PASSWORD", "")
 
     if not all([base, email, password]):
         raise RuntimeError(
-            "TraderDaddy credentials not configured. "
-            "Set TRADERDADDY_API_URL, TRADERDADDY_EMAIL, and TRADERDADDY_PASSWORD in .env"
+            "TraderMatrix credentials not configured. "
+            "Set TRADERMATRIX_API_URL, TRADERMATRIX_EMAIL, and TRADERMATRIX_PASSWORD in .env"
         )
 
     resp = await client.post(
@@ -182,7 +182,7 @@ async def _login() -> str:
     # JWT exp is 30 min — refresh at 25 min to be safe
     _token_cache["expires_at"] = time.time() + 25 * 60
 
-    logger.info("TraderDaddy: authenticated successfully")
+    logger.info("TraderMatrix: authenticated successfully")
     return _token_cache["access_token"]
 
 
@@ -205,9 +205,9 @@ async def _agent_get(
     if circuit_err:
         return SignalResult.error_msg(circuit_err)
 
-    base = os.getenv("TRADERDADDY_API_URL", "").rstrip("/")
+    base = os.getenv("TRADERMATRIX_API_URL", "").rstrip("/")
     if not base:
-        return SignalResult.error_msg("TRADERDADDY_API_URL not set in .env")
+        return SignalResult.error_msg("TRADERMATRIX_API_URL not set in .env")
 
     client = _get_client()
     try:
@@ -222,7 +222,7 @@ async def _agent_get(
 
         # Token expired mid-session — re-auth once
         if resp.status_code == 401:
-            logger.warning("TraderDaddy: 401 — re-authenticating")
+            logger.warning("TraderMatrix: 401 — re-authenticating")
             token = await _login()
             resp = await client.get(
                 url,
@@ -234,7 +234,7 @@ async def _agent_get(
         if resp.status_code == 429 and retry_on_429:
             retry_after = resp.json().get("retryAfter", 60)
             wait = min(retry_after, 65)  # cap at ~1 min
-            logger.warning("TraderDaddy: rate limited, waiting %ds", wait)
+            logger.warning("TraderMatrix: rate limited, waiting %ds", wait)
             await asyncio.sleep(wait)
             return await _agent_get(path, params, retry_on_429=False)
 
@@ -244,8 +244,8 @@ async def _agent_get(
 
     except (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPStatusError) as exc:
         _circuit_record_failure()
-        logger.error("TraderDaddy API error: %s", exc)
-        return SignalResult.error_msg(f"TraderDaddy API unreachable: {exc}")
+        logger.error("TraderMatrix API error: %s", exc)
+        return SignalResult.error_msg(f"TraderMatrix API unreachable: {exc}")
 
 
 # ---------------------------------------------------------------------------
@@ -709,8 +709,8 @@ async def get_ticker_data(symbol: str) -> SignalResult:
     """
     Combined ticker data bundle — options chain + technicals + GEX in one call.
 
-    This mirrors TraderDaddy's /api/agent/ticker/{symbol} endpoint used by
-    the TraderLady chat widget. Reduces round-trips when Sam needs a full
+    This mirrors TraderMatrix's /api/agent/ticker/{symbol} endpoint used by
+    the TraderMatrix web assistant. Reduces round-trips when Sam needs a full
     picture of a ticker.
 
     Args:
@@ -755,9 +755,9 @@ async def _agent_post(
     if circuit_err:
         return SignalResult.error_msg(circuit_err)
 
-    base = os.getenv("TRADERDADDY_API_URL", "").rstrip("/")
+    base = os.getenv("TRADERMATRIX_API_URL", "").rstrip("/")
     if not base:
-        return SignalResult.error_msg("TRADERDADDY_API_URL not set in .env")
+        return SignalResult.error_msg("TRADERMATRIX_API_URL not set in .env")
 
     client = _get_client()
     try:
@@ -784,7 +784,7 @@ async def _agent_post(
 
     except (httpx.ConnectError, httpx.TimeoutException, httpx.HTTPStatusError) as exc:
         _circuit_record_failure()
-        logger.error("TraderDaddy POST error: %s", exc)
-        return SignalResult.error_msg(f"TraderDaddy API unreachable: {exc}")
+        logger.error("TraderMatrix POST error: %s", exc)
+        return SignalResult.error_msg(f"TraderMatrix API unreachable: {exc}")
 
 

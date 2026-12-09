@@ -2,7 +2,7 @@
 AS-FILER 13D/13G stakes (a company's own stakes held in OTHER issuers).
 
 Ported from a friend's discount-bloomberg repo. Vesper had zero fundamentals/filings
-tooling before this: TDPro and TickerTrace are flow and options data, not SEC filings.
+tooling before this: TraderMatrix and TickerTrace are flow and options data, not SEC filings.
 
 No API key. SEC's User-Agent header IS the credential and must identify a real contact;
 a missing one returns a bare HTTP 403 from sec.gov that reads like a bug here rather than

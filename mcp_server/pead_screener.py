@@ -13,7 +13,10 @@ import pandas as pd
 from mcp_server.cache import smart_cache
 from mcp_server.schema import SignalResult
 from mcp_server.data import get_historical_data
-from mcp_server.traderdaddy import get_earnings_calendar
+import os
+
+from mcp_server.tradermatrix import get_earnings_calendar
+from mcp_server.universe import recent_earnings
 
 logger = logging.getLogger(__name__)
 
@@ -27,20 +30,20 @@ async def screen_pead(
         # 1. Fetch recent earnings
         # Note: We'll check both 'current' and 'next' (which might contain recently past ones depending on API behavior)
         # But for now we use 'current' as our source of recent tickers.
-        cal_res = await get_earnings_calendar(week="current")
-        if cal_res.status != "success":
-            return SignalResult.error_msg("Could not fetch earnings calendar.")
-        
-        # Structure is {'events': [...]}
-        data = cal_res.data if isinstance(cal_res.data, dict) else {}
-        tickers = [item["ticker"] for item in data.get("events", []) if "ticker" in item]
-        
+        tickers: list[str] = []
+        source = "large-cap universe (yfinance earnings dates)"
+        # The TraderMatrix calendar covers the whole market, but only when this
+        # server is configured for it. Otherwise scan the fixed universe.
+        if os.getenv("TRADERMATRIX_API_URL", "").strip():
+            for week in ("current", "next"):
+                cal_res = await get_earnings_calendar(week=week)
+                if cal_res.status == "success" and isinstance(cal_res.data, dict):
+                    tickers = [i["ticker"] for i in cal_res.data.get("events", []) if "ticker" in i]
+                if tickers:
+                    source = "TraderMatrix earnings calendar"
+                    break
         if not tickers:
-            # Try 'next'
-            cal_res_next = await get_earnings_calendar(week="next")
-            if cal_res_next.status == "success":
-                data_next = cal_res_next.data if isinstance(cal_res_next.data, dict) else {}
-                tickers = [item["ticker"] for item in data_next.get("events", []) if "ticker" in item]
+            tickers = await recent_earnings(lookback_days=max(lookback_days, 7))
 
         if not tickers:
             return SignalResult.error_msg("No recent earnings tickers found.")
@@ -132,6 +135,7 @@ async def screen_pead(
 
         return SignalResult.success({
             "results": results,
+            "earnings_source": source,
             "count": len(results),
             "summary": summary
         })

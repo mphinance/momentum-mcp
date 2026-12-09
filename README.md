@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/mphinance/momentum-mcp/stargazers"><img src="https://img.shields.io/github/stars/mphinance/momentum-mcp?style=for-the-badge&color=00e5ff" alt="Stars"></a>
-  <a href="#tools"><img src="https://img.shields.io/badge/MCP_Tools-101-ff007f?style=for-the-badge" alt="101 Tools"></a>
+  <a href="#tools"><img src="https://img.shields.io/badge/MCP_Tools-60-ff007f?style=for-the-badge" alt="60 Tools"></a>
   <a href="#connect-your-client"><img src="https://img.shields.io/badge/Works_With-Claude_%7C_Cursor_%7C_Windsurf-8a2be2?style=for-the-badge" alt="Works with Claude, Cursor, Windsurf"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-39ff14?style=for-the-badge" alt="Apache-2.0 License"></a>
 </p>
@@ -37,7 +37,39 @@
 
 ## Changelog
 
-**October 21, 2026 — SCANLINE Merged In**
+**December 7, 2026 — Dependency Sweep: TradingView Out, Dead Packages Replaced**
+- **All TradingView tools removed** (`scan_*`, `run_stock_screen`, `run_custom_screen`,
+  `get_tv_analysis`). TradingView sent a cease-and-desist over scraping its scanner to
+  `tvscreener` on 2026-11-30, and `tradingview-screener` vanished from PyPI and GitHub two days
+  later, so a fresh install of this repo no longer even resolved. `tradingview-ta` is archived.
+  This server does not scrape TradingView, and won't again.
+- **`pandas-ta` replaced** by `mcp_server/indicators.py`, plain pandas. Its GitHub repo is gone
+  and PyPI holds two betas that hard-pin an old numba; numba is gone with it. Values match
+  pandas-ta 0.4.71b0 to six decimals (`tests/test_indicators.py`), except CCI, where pandas-ta
+  returned values like −2953 and ours follows the textbook formula.
+- **Fixed: MACD signal and histogram were swapped**, and **+DI / −DI were wrong**, in
+  `analyze_technicals` and the backtester. Both read pandas-ta's columns by position, and the
+  positions weren't what the code assumed (pandas-ta 0.4 also inserted ADXR as column 1). The
+  new indicators return named columns.
+- **Breadth, market-top, VCP, CANSLIM and `sweep_setups`** now measure participation from a fixed
+  ~100-name large-cap universe (`mcp_server/universe.py`) instead of the scanner. Breadth and
+  market-top used to score a failed scan as "neutral 10 points" / "40 healthy leaders"; an
+  unmeasured component is now left out and reported, never invented.
+- **Alpha Card fixed.** It called `.get()` on a pydantic result, so its technicals panel never
+  rendered. Its consensus block is now voted from our own indicators.
+- **`screen_pead`** works without a TraderMatrix login: it finds recent reporters in the
+  large-cap universe from yfinance earnings dates.
+- **Fixed:** `walk_forward_test` defaulted to an invalid `period="3y"`; `search_knowledge`
+  returned a list where fastmcp 4 requires a dict; `python-dotenv` and `six` were imported but
+  never declared.
+- **Transport now defaults to stdio**, which is what every client config below launches. It used
+  to default to SSE on :8401, so those configs hung. The `Dockerfile` (new) sets SSE.
+- **TraderMatrix REST tools register only when `TRADERMATRIX_API_URL` is set.** They log in as
+  one account, which on a shared endpoint would hand that account's data to every caller.
+- Runs on fastmcp 4.2, pandas 3.1, yfinance 1.8. The "30 requests/minute" rate limit the docs
+  described never existed in the code; rate-limit at your proxy.
+
+**October 21, 2026 — SCANLINE Merged In** *(removed 2026-12-07, see above)*
 - **28 new tools, 4 prompts, 3 resources, all `scan_`-prefixed and credential-free:** the
   full TradingView screen engine from [mphinance/scanline](https://github.com/mphinance/scanline)
   now lives in `mcp_server/scanline/`. Six markets (stocks, crypto, forex, futures, bonds,
@@ -45,8 +77,7 @@
   filters (`SMA50 crosses_above SMA200`), sandboxed computed columns, cross-sectional stats,
   factor scoring, 47 preset scans, a multi-timeframe `scan_analyze`, and a dozen market studies
   (breadth, sector rotation, gap scanner, earnings radar, dividend quality). OTC shells are
-  excluded by default on `america`; pass `include_otc=True` to lift it. See
-  [docs/SCANLINE.md](docs/SCANLINE.md).
+  excluded by default on `america`; pass `include_otc=True` to lift it.
 - First test suite in the repo: `python -m pytest tests/ -q -m "not live"` runs offline and
   covers the analytics math, the presets, the OTC guard, the market-study reducers and the
   tool registration.
@@ -60,7 +91,7 @@
 - **21 new tools, both credential-free:** `get_sec_filings`, `get_sec_financials`,
   `get_shares_outstanding`, `get_stakes_held` (SEC EDGAR — no API key, just a `SEC_USER_AGENT`
   contact string) and 17 `etf_*` tools (TickerTrace — daily institutional ETF holdings across 71
-  funds, deliberately open with no key at all). Neither needs a TraderDaddy Pro subscription.
+  funds, deliberately open with no key at all). Neither needs a TraderMatrix subscription.
 - Tools table and Claude Desktop instructions were still describing 6-35 tools; corrected to the
   actual 73 now registered in `mcp_server/server.py`, grouped by category.
 - Fixed a License section that said MIT while the committed `LICENSE` file is Apache-2.0 — the
@@ -69,24 +100,26 @@
 **April 26, 2026 — The "Constellation" Update**
 - **Massive 35-Tool Expansion:** Merged in the complete Phase 2 toolset from the internal workspace.
 - **Options (VoPR™ Engine):** Added `analyze_options_setup`, `find_best_to_sell`, `find_best_to_buy`, and `sweep_setups` for intelligent options grading.
-- **Institutional Flow:** Native TraderDaddy integration for real-time unusual activity, Gamma Exposure (GEX), and sector rotation.
+- **Institutional Flow:** Native TraderMatrix integration for real-time unusual activity, Gamma Exposure (GEX), and sector rotation.
 - **Backtesting Suite:** 6 technical presets with walk-forward validation and multi-ticker sweeping via `backtest_strategy` and `sweep_strategy`.
 - **Macro & Environment:** Added `detect_macro_regime`, `analyze_breadth`, `detect_bubble_risk`, and `get_market_environment`.
 - **Knowledge Base:** Added `search_knowledge` RAG tool to search across 139 trading books.
 
 ## What Is This?
 
-**momentum-mcp** turns any MCP-compatible AI assistant into a quantitative trading analyst. Instead of copy-pasting tickers into Yahoo Finance and screenshotting charts, your AI agent has access to 101 institutional-grade tools to:
+**momentum-mcp** turns any MCP-compatible AI assistant into a quantitative trading analyst. Your agent gets 60 tools to:
 
-- 🔍 **Screen the entire market** in seconds — find overbought stocks, unusual volume spikes, new 52-week highs
-- 🧮 **Run the SCANLINE engine** — 1000+ TradingView fields across 6 markets, cross-field filters, computed columns, factor ranks, and market studies like breadth, sector rotation and gap fill tracking
-- 📊 **Pull clean OHLCV data** for any ticker, any timeframe — ready for analysis, no CSV wrangling
-- 📈 **Compute technical indicators** — RSI, MACD with plain-English interpretation, not just raw numbers
-- 🕯️ **Generate professional candlestick charts** — dark-themed with stacked EMA overlays (8/21/34/55/89), volume panels, publication-ready PNGs
-- 📰 **Aggregate financial news** from multiple RSS sources in real-time
-- 📄 **Extract full article text** from any URL — your agent reads the actual article, not just the headline
+- 📊 **Pull clean OHLCV data and fundamentals** for any ticker, any timeframe
+- 📈 **Compute technical indicators** — EMA stack, RSI, MACD, ADX/DI, ATR, Stochastic, Bollinger, CCI, Williams %R — with plain-English interpretation
+- 🎯 **Grade options setups** with the VoPR™ engine — vol surface, Black-Scholes, best contract to sell or buy
+- 🧪 **Backtest** preset strategies with walk-forward validation
+- 🌡️ **Read the market regime** — breadth, distribution days, follow-through days, macro ratios, themes, bubble risk
+- 🏛️ **Read primary sources** — SEC EDGAR filings, XBRL financials, 13D/13G stakes
+- 🏦 **Track institutional ETF holdings** across 71 funds, daily
+- 🕯️ **Generate candlestick charts** — dark-themed, stacked EMAs (8/21/34/55/89), volume panel
+- 📰 **Aggregate news** and extract full article text
 
-All of this happens through the [Model Context Protocol](https://modelcontextprotocol.io/), so your AI assistant calls these tools natively — no API keys, no REST endpoints, no configuration hell.
+Data comes from yfinance, SEC EDGAR and TickerTrace. No API keys are required.
 
 ### Example Chart Output
 
@@ -96,37 +129,40 @@ All of this happens through the [Model Context Protocol](https://modelcontextpro
 
 ## Tools
 
-101 tools across thirteen groups:
+60 tools, plus 10 optional TraderMatrix flow tools:
 
 | Group | Tools |
 |---|---|
-| **Screening & Data** | `run_stock_screen`, `run_custom_screen`, `get_historical_data`, `get_fundamentals` |
-| **SCANLINE TradingView Screener** (no API key, see [docs/SCANLINE.md](docs/SCANLINE.md)) | `scan_screen`, `scan_run_preset`, `scan_run_factor_preset`, `scan_lookup_symbol`, `scan_search_symbols`, `scan_compare`, `scan_analyze`, `scan_technical_rating`, `scan_fundamentals`, `scan_chart`, `scan_sector_breakdown`, `scan_top_movers`, `scan_volume_leaders`, `scan_new_highs_lows`, `scan_market_breadth`, `scan_sector_rotation`, `scan_momentum_consistency`, `scan_relative_strength_leaders`, `scan_ema_stack_scan`, `scan_gap_scanner`, `scan_earnings_radar`, `scan_dividend_screen`, `scan_list_markets`, `scan_search_fields`, `scan_list_operators`, `scan_list_presets`, `scan_list_factor_presets`, `scan_server_stats` |
-| **Technicals & Charts** | `analyze_technicals` (24 indicators), `get_tv_analysis` (26-indicator TradingView consensus), `generate_chart` |
+| **Data** | `get_historical_data`, `get_fundamentals` |
+| **Technicals & Charts** | `analyze_technicals`, `generate_chart`, `generate_alpha_card` |
 | **Options — VoPR™ Engine** | `analyze_options_setup`, `find_best_to_sell`, `find_best_to_buy`, `sweep_setups`, `calculate_position_size` |
-| **Institutional Flow & Gamma** | `get_market_pulse`, `get_market_stats`, `get_put_call_ratios`, `get_sector_flow`, `get_unusual_activity`, `get_signals`, `get_gex_overview`, `get_earnings_calendar`, `get_earnings_flow`, `get_politician_trades`, `get_alpha_signals` |
 | **Pattern Screeners** | `screen_vcp`, `screen_pead`, `screen_canslim`, `analyze_pair` |
-| **Market Structure & Regime** | `detect_market_top`, `detect_ftd`, `get_exposure_recommendation`, `get_market_environment`, `detect_macro_regime`, `analyze_breadth`, `analyze_uptrend_participation`, `detect_themes`, `analyze_recent_gap`, `detect_bubble_risk`, `get_momentum_pulse` |
+| **Market Structure & Regime** | `detect_market_top`, `detect_ftd`, `get_exposure_recommendation`, `get_market_environment`, `detect_macro_regime`, `analyze_breadth`, `analyze_uptrend_participation`, `detect_themes`, `analyze_recent_gap`, `detect_bubble_risk`, `get_momentum_pulse`, `get_alpha_signals` |
 | **Scenario & Modeling** | `analyze_scenario`, `model_price_distribution` |
 | **Backtesting** | `backtest_strategy`, `save_strategy`, `list_strategies`, `get_learned_patterns`, `sweep_strategy`, `walk_forward_test` |
-| **Knowledge & Journal** | `search_knowledge` (139-book RAG), `log_conviction`, `get_track_record`, `generate_alpha_card` |
+| **Knowledge & Journal** | `search_knowledge`, `log_conviction`, `get_track_record` |
 | **News** | `fetch_ticker_news`, `extract_article_text` |
-| **SEC EDGAR** (no API key — see below) | `get_sec_filings`, `get_sec_financials`, `get_shares_outstanding`, `get_stakes_held` |
-| **Institutional ETF Flow** (no API key at all) | `etf_briefing`, `etf_signals`, `etf_institutional_flow`, `etf_institutional_trend`, `etf_holdings_changes`, `etf_divergences`, `etf_layering_patterns`, `etf_sector_flow`, `etf_stock_activity`, `etf_fund_detail`, `etf_list_funds`, `etf_list_tickers`, `etf_income_overview`, `etf_income_fund_detail`, `etf_options_listings`, `etf_signal_performance`, `etf_global_stats` |
+| **SEC EDGAR** | `get_sec_filings`, `get_sec_financials`, `get_shares_outstanding`, `get_stakes_held` |
+| **Institutional ETF Flow** | `etf_briefing`, `etf_signals`, `etf_institutional_flow`, `etf_institutional_trend`, `etf_holdings_changes`, `etf_divergences`, `etf_layering_patterns`, `etf_sector_flow`, `etf_stock_activity`, `etf_fund_detail`, `etf_list_funds`, `etf_list_tickers`, `etf_income_overview`, `etf_income_fund_detail`, `etf_options_listings`, `etf_signal_performance`, `etf_global_stats` |
+| **TraderMatrix flow** (optional, see below) | `get_market_pulse`, `get_market_stats`, `get_put_call_ratios`, `get_sector_flow`, `get_unusual_activity`, `get_signals`, `get_gex_overview`, `get_earnings_calendar`, `get_earnings_flow`, `get_politician_trades` |
 
-**SEC EDGAR needs one free env var**, no subscription: SEC's `User-Agent` header IS the
-credential, and it just has to identify you.
+**Screening and breadth use a fixed universe.** `analyze_breadth`, `detect_market_top` and the
+screeners' default candidate lists measure ~100 large caps across all 11 sectors
+(`mcp_server/universe.py`), not the whole exchange, and their output says so. For full-market
+screening and options flow, point your agent at the [TraderMatrix](https://tradermatrix.pro) MCP
+alongside this one.
 
-```bash
-export SEC_USER_AGENT="Your Project Name (contact: you@example.com)"
-```
+### Configuration
 
-Without it, `get_sec_filings` and friends return a clean `{"error": ...}` naming the missing
-variable rather than crashing. The 17 `etf_*` tools need nothing at all —
-[api.tickertrace.pro](https://api.tickertrace.pro) is deliberately open, no key or account.
-The 28 `scan_*` tools need nothing either: TradingView serves delayed data to anyone. A
-TradingView `sessionid` cookie in `SCANLINE_TV_SESSIONID` upgrades them to whatever real-time
-feeds that account has; the cookie never appears in a response, a log line or a cache key.
+| Env var | Needed for | Notes |
+|---|---|---|
+| `SEC_USER_AGENT` | SEC EDGAR tools | SEC has no API key; the User-Agent IS the credential and must name a real contact: `"Your Project (contact: you@example.com)"`. Without it those tools return a clean error. |
+| `TRADERMATRIX_API_URL`, `TRADERMATRIX_EMAIL`, `TRADERMATRIX_PASSWORD` | TraderMatrix flow tools | Off unless the URL is set. They log in as one account, so don't enable them on a server other people call. |
+| `MCP_TRANSPORT` | Serving over HTTP | `stdio` (default), `sse`, or `streamable-http` |
+| `MCP_HOST`, `MCP_PORT`, `MCP_SSE_PATH` | HTTP only | Defaults `127.0.0.1`, `8401`, `/mcp/sse` |
+| `MCP_ALLOWED_HOSTS` | HTTP behind a proxy | Comma-separated public hostnames. Requests with any other `Host` get 421. |
+
+The 17 `etf_*` tools need nothing: [api.tickertrace.pro](https://api.tickertrace.pro) is open.
 
 ## Quickstart
 
@@ -135,25 +171,16 @@ git clone https://github.com/mphinance/momentum-mcp.git
 cd momentum-mcp
 python3 -m venv .venv
 source .venv/bin/activate
-# Three-step install: pandas-ta hard-pins numba==0.61.2 which doesn't support
-# Python 3.14, so we install it separately and override numba.
-pip install fastmcp tradingview-screener yfinance pandas mplfinance matplotlib feedparser trafilatura scipy tradingview-ta chromadb requests httpx
-pip install pandas-ta --no-deps
-pip install 'numba>=0.62'
+pip install -r requirements.txt
+python -m pytest tests/ -q -m "not live"   # offline suite
 ```
 
-> **Why three steps?** `pandas-ta==0.4.71b0` declares `numba==0.61.2` as a hard dependency, but that `numba` version only supports Python `<3.14`. Installing `pandas-ta` with `--no-deps` skips the pin, and `numba>=0.62` (which has Python 3.14 wheels) is fully compatible at runtime — verified working.
-
-Test that everything works:
+Or run it as an HTTP server in Docker:
 
 ```bash
-python -c "from mcp_server.server import mcp; print('✓ Ready')"
-```
-
-Run the server:
-
-```bash
-python -m mcp_server.server
+docker build -t momentum-mcp .
+docker run -p 8000:8000 -e SEC_USER_AGENT="Your Project (contact: you@example.com)" momentum-mcp
+# → SSE endpoint at http://localhost:8000/mcp/sse
 ```
 
 ## Connect Your Client
@@ -178,7 +205,7 @@ The most popular MCP client. Add to your `claude_desktop_config.json` (located a
 }
 ```
 
-Restart Claude Desktop. You'll see the 🔨 tools icon — click it to verify all 101 tools are loaded.
+Restart Claude Desktop. You'll see the 🔨 tools icon — click it to verify all 60 tools are loaded.
 
 ---
 
@@ -198,7 +225,7 @@ Add to `.cursor/mcp.json` in your project root (or global config at `~/.cursor/m
 }
 ```
 
-The tools will be available in Cursor's Agent mode. Ask it to "screen for overbought stocks" or "chart NVDA over the last 6 months."
+The tools will be available in Cursor's Agent mode. Ask it to "analyze NVDA's technicals" or "chart NVDA over the last 6 months."
 
 ---
 
@@ -295,22 +322,22 @@ That's it. No HTTP server, no ports, no auth — just stdin/stdout.
 
 ```
 momentum-mcp/
-├── requirements.txt         # Pinned dependencies
-├── README.md
+├── requirements.txt
+├── Dockerfile               # SSE server on :8000
+├── tests/                   # python -m pytest tests/ -q -m "not live"
 └── mcp_server/
-    ├── __init__.py
-    ├── server.py            # FastMCP entry point — registers all 101 tools
-    ├── screener.py          # TradingView stock scanner
+    ├── server.py            # FastMCP entry point — registers every tool
     ├── data.py              # yfinance OHLCV with async wrapper
-    ├── technicals.py        # pandas-ta indicator suite
+    ├── indicators.py        # technical indicators in plain pandas
+    ├── technicals.py        # indicator suite + interpretation
+    ├── universe.py          # fixed large-cap universe: breadth, leaders, default candidates
     ├── charts.py            # mplfinance candlestick + volume charts
     ├── news.py              # feedparser RSS + trafilatura extraction
     ├── edgar.py             # SEC EDGAR client — no API key, User-Agent only
-    ├── edgar_tools.py        # get_sec_filings/financials/shares_outstanding/stakes_held
+    ├── edgar_tools.py       # get_sec_filings/financials/shares_outstanding/stakes_held
     ├── tickertrace.py       # api.tickertrace.pro client — no key, no account
     ├── tickertrace_tools.py # 17 etf_* institutional ETF holdings tools
-    ├── scanline/            # the SCANLINE engine: pipeline, analytics, fields, presets
-    │   └── tools.py         # 28 scan_* tools, 4 prompts, 3 resources
+    ├── tradermatrix.py      # optional TraderMatrix REST client
     └── ...                  # options, backtest, screeners, macro/regime, knowledge base
 ```
 
@@ -318,33 +345,31 @@ momentum-mcp/
 
 | Library | Role |
 |---|---|
-| [FastMCP](https://gofastmcp.com/) | MCP server framework (v3.x) |
-| [tradingview-screener](https://pypi.org/project/tradingview-screener/) | Stock screening via TradingView's API |
-| [yfinance](https://pypi.org/project/yfinance/) | Yahoo Finance OHLCV data |
-| [pandas-ta](https://pypi.org/project/pandas-ta/) | 130+ technical indicators |
+| [FastMCP](https://gofastmcp.com/) | MCP server framework (3.x / 4.x) |
+| [yfinance](https://pypi.org/project/yfinance/) | Yahoo Finance OHLCV, fundamentals, options chains, earnings dates |
+| [pandas](https://pandas.pydata.org/) | Data and the in-house indicator library |
 | [mplfinance](https://pypi.org/project/mplfinance/) | Financial chart rendering |
+| [SciPy](https://scipy.org/) | Black-Scholes and distribution modeling |
 | [feedparser](https://pypi.org/project/feedparser/) | RSS/Atom feed parsing |
 | [trafilatura](https://pypi.org/project/trafilatura/) | Web article text extraction |
-| [requests](https://pypi.org/project/requests/) | SEC EDGAR client (no API key, just a User-Agent) |
-| [httpx](https://pypi.org/project/httpx/) | TickerTrace client (api.tickertrace.pro, no key) |
+| [ChromaDB](https://www.trychroma.com/) | Knowledge-base vector store |
+| [requests](https://pypi.org/project/requests/) / [httpx](https://pypi.org/project/httpx/) | SEC EDGAR and TickerTrace clients |
 
 ## Example Prompts
 
-Once connected, try asking your AI assistant:
-
-> "Screen the market for stocks with high relative volume today"
-
-> "Get me 6 months of daily data for NVDA and analyze the technicals"
+> "Get me a year of daily data for NVDA and analyze the technicals"
 
 > "Generate a candlestick chart for AAPL over the past year"
 
-> "What's the latest news on TSLA? Pull the full text of the most interesting article."
+> "How healthy is market breadth right now, and are we seeing distribution days?"
 
-> "Find oversold stocks, then analyze the technicals on the top 3 results"
+> "Find the best covered call to sell on AAPL with a $20k budget"
 
-> "Screen US mega caps with RSI under 35, add a dollar-volume column, rank them by the Value factor, then scan_analyze the top 3"
+> "Backtest the EMA crossover on SPY and walk-forward test it"
 
-> "Which sectors are rotating in right now, and what gapped up this morning that is still holding the gap?"
+> "What did Apple file with the SEC this month, and how have its margins trended?"
+
+> "Which ETFs have been adding NVDA, and is that a divergence from the price action?"
 
 ## License
 

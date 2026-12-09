@@ -26,35 +26,47 @@ async def get_exposure_recommendation() -> SignalResult:
         )
         
         # Handle exceptions gracefully
-        macro = results[0] if not isinstance(results[0], Exception) else {"vix": 20, "flow_score": 0, "gex_regime": "neutral"}
+        macro = results[0] if not isinstance(results[0], Exception) else {}
         top = results[1] if not isinstance(results[1], Exception) else type('obj', (object,), {'status': 'error', 'data': {}})()
         ftd = results[2] if not isinstance(results[2], Exception) else type('obj', (object,), {'status': 'error', 'data': {}})()
 
         
         score = 0
+        max_score = 40  # distribution days + trend; VIX/flow/GEX add 20 each when measured
         details = {}
-        
+        unavailable: list[str] = []
+
         # 1. VIX Regime (20 pts)
-        vix = macro.get("vix", 20)
+        vix = macro.get("vix")
         vix_score = 0
-        if vix < 14: vix_score = 20
+        if vix is None:
+            unavailable.append("vix")
+        elif vix < 14: vix_score = 20
         elif vix < 18: vix_score = 16
         elif vix < 22: vix_score = 12
         elif vix < 28: vix_score = 6
         else: vix_score = 0
-        score += vix_score
-        details["vix"] = {"value": vix, "score": vix_score}
+        if vix is not None:
+            score += vix_score
+            max_score += 20
+            details["vix"] = {"value": vix, "score": vix_score}
         
         # 2. Flow Score (20 pts)
-        flow_val = macro.get("flow_score", 0)
-        flow_score = 0
-        if flow_val >= 4: flow_score = 20
-        elif flow_val >= 1: flow_score = 15
-        elif flow_val >= -1: flow_score = 10
-        elif flow_val >= -3: flow_score = 5
-        else: flow_score = 0
-        score += flow_score
-        details["flow"] = {"value": flow_val, "score": flow_score}
+        # Flow and GEX come from the optional TraderMatrix source. When they were
+        # not measured they are left out and the total rescaled below, instead of
+        # being scored as a made-up "neutral" 10 each.
+        if macro.get("flow_score") is not None:
+            flow_val = macro["flow_score"]
+            if flow_val >= 4: flow_score = 20
+            elif flow_val >= 1: flow_score = 15
+            elif flow_val >= -1: flow_score = 10
+            elif flow_val >= -3: flow_score = 5
+            else: flow_score = 0
+            score += flow_score
+            max_score += 20
+            details["flow"] = {"value": flow_val, "score": flow_score}
+        else:
+            unavailable.append("flow")
         
         # 3. Market Top (Distribution Days) (20 pts)
         dist_days_dict = {}
@@ -79,12 +91,16 @@ async def get_exposure_recommendation() -> SignalResult:
         details["distribution_days"] = {"value": dist_days, "score": top_score}
         
         # 4. GEX Regime (20 pts)
-        gex = macro.get("gex_regime", "neutral").lower()
-        gex_score = 10
-        if "positive" in gex: gex_score = 20
-        elif "negative" in gex: gex_score = 0
-        score += gex_score
-        details["gex"] = {"value": gex, "score": gex_score}
+        if macro.get("gex_regime"):
+            gex = str(macro["gex_regime"]).lower()
+            gex_score = 10
+            if "positive" in gex: gex_score = 20
+            elif "negative" in gex: gex_score = 0
+            score += gex_score
+            max_score += 20
+            details["gex"] = {"value": gex, "score": gex_score}
+        else:
+            unavailable.append("gex")
         
         # 5. Market Trend (FTD/Rally) (20 pts)
         ftd_score = 0
@@ -98,6 +114,8 @@ async def get_exposure_recommendation() -> SignalResult:
         score += ftd_score
         details["trend"] = {"status": trend_status, "score": ftd_score}
         
+        score = round(score * 100 / max_score) if max_score else 0
+
         # Exposure Ceiling
         ceiling = "0-10%"
         verdict = "CASH HEAVY"
@@ -121,6 +139,7 @@ async def get_exposure_recommendation() -> SignalResult:
             "exposure_ceiling": ceiling,
             "verdict": verdict,
             "details": details,
+            "components_unavailable": unavailable,
             "summary": summary
         })
 

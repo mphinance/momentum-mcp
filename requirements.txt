@@ -1,11 +1,9 @@
 # momentum-mcp: Quantitative Trading MCP Server
 # -----------------------------------------------
 
-# MCP server framework
-fastmcp>=3.0
-
-# Stock screening, and the SCANLINE engine in mcp_server/scanline/ (scan_* tools)
-tradingview-screener>=3.0
+# MCP server framework (+ dotenv, which server.py imports)
+fastmcp>=3.0,<5
+python-dotenv>=1.0
 
 # Market data
 yfinance>=0.2
@@ -13,14 +11,12 @@ yfinance>=0.2
 # Data manipulation
 pandas>=2.0
 
-# Technical analysis indicators
-# NOTE: pandas-ta hard-pins numba==0.61.2 which doesn't support Python 3.14.
-# Install with --no-deps and use numba>=0.62 instead (verified compatible).
-pandas-ta>=0.3
-numba>=0.62
+# Technical indicators: in-house, mcp_server/indicators.py (pandas-ta is gone upstream)
+
 
 # Candlestick chart rendering
-mplfinance>=0.12
+mplfinance==0.12.10b0  # only pre-releases exist on PyPI; pip skips them for ">=" specs
+six  # mplfinance imports it without declaring it (last release 2023)
 matplotlib>=3.7
 
 # News & article extraction
@@ -30,14 +26,10 @@ trafilatura>=2.0
 # Required by mcp_server/options_greeks.py (Black-Scholes)
 scipy>=1.10
 
-# Required by mcp_server/tv_analysis.py
-tradingview-ta>=3.3
-
 # Required by mcp_server/knowledge.py
 chromadb>=1.0
 
 # Required by mcp_server/edgar.py (SEC EDGAR — no API key, just a User-Agent string)
-# and by mcp_server/scanline/screener.py (TradingView scanner, optional session cookie)
 requests>=2.31
 
 # Required by mcp_server/tickertrace.py (api.tickertrace.pro — no key, no account)

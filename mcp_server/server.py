@@ -15,6 +15,7 @@ of the same class; mcp 2.x removed it, so a fresh install stopped starting.
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 from fastmcp import FastMCP
@@ -23,8 +24,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # ── Tool imports ──────────────────────────────────────────────────────────────
-from mcp_server.screener import run_stock_screen as _run_stock_screen
-from mcp_server.screener import run_custom_screen as _run_custom_screen
 from mcp_server.data import get_historical_data as _get_historical_data
 from mcp_server.technicals import analyze_technicals as _analyze_technicals
 from mcp_server.charts import generate_chart as _generate_chart
@@ -38,7 +37,6 @@ from mcp_server.options import (
     find_best_to_buy as _find_best_to_buy,
     sweep_setups as _sweep_setups,
 )
-from mcp_server.tv_analysis import get_tv_analysis as _get_tv_analysis
 from mcp_server.fundamentals import get_fundamentals as _get_fundamentals
 from mcp_server.knowledge import search_knowledge as _search_knowledge
 from mcp_server.conviction import (
@@ -53,7 +51,7 @@ from mcp_server.backtest import (
     sweep_strategy as _sweep_strategy,
     walk_forward_test as _walk_forward_test,
 )
-from mcp_server.traderdaddy import (
+from mcp_server.tradermatrix import (
     get_market_pulse as _get_market_pulse,
     get_unusual_activity as _get_unusual_activity,
     get_sector_flow as _get_sector_flow,
@@ -72,7 +70,6 @@ from mcp_server.edgar_tools import (
     get_stakes_held as _get_stakes_held,
 )
 from mcp_server.tickertrace_tools import register_tickertrace_tools
-from mcp_server.scanline import register_scanline_tools
 from mcp_server.position_sizer import calculate_position_size as _calculate_position_size
 from mcp_server.vcp_screener import screen_vcp as _screen_vcp
 from mcp_server.market_top import detect_market_top as _detect_market_top
@@ -101,73 +98,58 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ── FastMCP server instance ──────────────────────────────────────────────────
+# ── Optional tool groups ─────────────────────────────────────────────────────
+# TraderMatrix REST: only when TRADERMATRIX_API_URL is set. Those tools log in as
+# ONE account, so on a public endpoint they would hand that account's licensed
+# data to every caller; hosts that want TraderMatrix data should use its own MCP.
+TM_ENABLED: bool = bool(os.getenv("TRADERMATRIX_API_URL", "").strip())
+
+_groups = [
+    "Technical analysis (EMA stack, RSI, MACD, ADX, ATR, Bollinger, Stochastic, CCI, Williams %R)",
+    "Options analysis via the VoPR engine (vol surface, Black-Scholes, A-F grading, best-to-sell/buy)",
+    "Backtesting (presets, walk-forward validation, multi-ticker sweep)",
+    "Market regime, breadth, themes, macro and risk studies (yfinance ETF proxies)",
+    "SEC EDGAR primary-source filings, XBRL financials, 13D/13G stakes",
+    "Daily institutional ETF holdings across 71 funds (etf_* tools, TickerTrace)",
+    "Trading knowledge base (RAG search)",
+]
+_sources = ["yfinance", "SEC EDGAR", "TickerTrace"]
+if TM_ENABLED:
+    _groups.append("TraderMatrix live flow: unusual activity, GEX, sector flow, put/call, signals")
+    _sources.append("TraderMatrix REST API")
+
 mcp = FastMCP(
     "momentum",
     instructions=(
-        "Welcome to the Momentum MCP Server — powered by TraderDaddy Pro.\n\n"
-        "This server provides 101 quantitative trading tools for AI agents:\n"
-        "• Stock screening (22 presets + custom filters)\n"
-        "• SCANLINE TradingView screener (scan_* tools): 6 markets, 1000+ fields, "
-        "cross-field filters, computed columns, factor scoring, 47 presets, "
-        "multi-timeframe symbol reads and a dozen market studies\n"
-        "• Technical analysis (24 indicators: EMA stack, RSI, MACD, ADX, ATR, Bollinger, etc.)\n"
-        "• Options analysis via VoPR™ engine (vol surface, Black-Scholes, A-F grading)\n"
-        "• Auto-find best options to sell/buy/straddle\n"
-        "• Institutional flow data, GEX, sector rotation, politician trades\n"
-        "• Backtesting suite (6 presets, walk-forward validation, multi-ticker sweep)\n"
-        "• 139-book trading knowledge base (RAG search)\n"
-        "• SEC EDGAR primary-source filings, XBRL financials, AS-FILER 13D/13G stakes\n"
-        "• Daily institutional ETF holdings intelligence across 71 funds (etf_* tools)\n\n"
-        "Data sources: yfinance, TradingView (scanner and scan_* engine), TraderDaddy Pro REST API, SEC EDGAR, "
-        "TickerTrace, ChromaDB.\n"
-        "Rate limited to 30 requests/minute per IP. Results are cached with "
-        "market-hours-aware TTL (shorter during market open for freshness).\n\n"
-        "Learn more at https://traderdaddy.pro"
+        "Momentum MCP Server: quantitative trading tools for AI agents.\n\n"
+        + "".join(f"• {g}\n" for g in _groups)
+        + "\nData sources: " + ", ".join(_sources) + ". "
+        "Results are cached with a market-hours-aware TTL.\n\n"
+        "Learn more at https://tradermatrix.pro"
     ),
 )
+
+_tm_tool = mcp.tool() if TM_ENABLED else (lambda fn: fn)
 
 
 # ── Welcome Resource ──────────────────────────────────────────────────────────
 
-_WELCOME_TEXT = """# 🐂 Momentum × TraderDaddy Pro
-
-**Institutional-grade trading intelligence, exposed as MCP tools.**
-
-## What You Can Do
-
-| Category | Tools | Examples |
-|:---|:---|:---|
-| **Screening** | `run_stock_screen`, `run_custom_screen` | "Find oversold large-caps", "Gap-up stocks today" |
-| **TradingView Screener (scanline)** | `scan_screen`, `scan_run_preset`, `scan_analyze`, `scan_market_breadth` | 1000+ fields, cross-field filters, factor ranks, multi-timeframe reads |
-| **Technicals** | `analyze_technicals`, `get_tv_analysis` | 24 indicators + TradingView 26-indicator consensus |
-| **Options** | `analyze_options_setup`, `find_best_to_sell`, `find_best_to_buy` | VoPR™ grading, auto-scanner, budget-aware |
-| **Flow Data** | `get_unusual_activity`, `get_ticker_flow`, `get_flow_summary` | Institutional trades, conviction scoring |
-| **Market Intel** | `get_market_pulse`, `get_gex_overview`, `get_sector_flow` | Sentiment, gamma exposure, sector rotation |
-| **Backtesting** | `backtest_strategy`, `sweep_strategy`, `walk_forward_test` | 6 presets, multi-ticker, overfitting detection |
-| **Knowledge** | `search_knowledge` | 139 trading books + Options Field Manual |
-
-## Quick Start
-
-1. Call `get_market_pulse` for the current market mood
-2. Use `run_stock_screen` with a preset to find candidates
-3. Run `analyze_technicals` on interesting tickers
-4. Use `find_best_to_sell` or `find_best_to_buy` for options plays
-
-## Rate Limits
-
-- **30 requests / 60 seconds** per IP (configurable via `MCP_RATE_LIMIT` env var)
-- Results are cached with market-hours-aware TTL
-- During market hours: 2-5 min cache (fresh data)
-- After hours / weekends: 30-60 min cache (data is static)
-
----
-
-*Powered by [TraderDaddy Pro](https://traderdaddy.pro) — Where smart money meets smart tools.*
-"""
+_WELCOME_TEXT = (
+    "# Momentum MCP\n\n"
+    "**Quantitative trading tools, exposed over MCP.**\n\n"
+    "## What you can do\n\n"
+    + "".join(f"- {g}\n" for g in _groups)
+    + "\n## Quick start\n\n"
+    "1. `get_market_environment` or `detect_macro_regime` for the backdrop\n"
+    "2. `analyze_technicals` on the tickers you care about\n"
+    "3. `find_best_to_sell` / `find_best_to_buy` for options setups\n"
+    "4. `get_sec_filings` and `etf_*` tools for primary-source and institutional context\n\n"
+    "Results are cached: a few minutes during market hours, longer after the close.\n\n"
+    "---\n\n*Part of the [TraderMatrix](https://tradermatrix.pro) toolkit.*\n"
+)
 
 
-@mcp.resource("traderdaddy://welcome")
+@mcp.resource("momentum://welcome")
 def get_welcome() -> str:
     """Welcome message and overview of the Momentum trading tools platform."""
     return _WELCOME_TEXT
@@ -175,57 +157,14 @@ def get_welcome() -> str:
 
 @mcp.prompt()
 def trading_assistant() -> str:
-    """Start a trading analysis session with access to institutional-grade tools."""
+    """Start a trading analysis session with access to the Momentum tools."""
     return (
-        "You are a quantitative trading analyst with access to the Momentum MCP server "
-        "powered by TraderDaddy Pro. You have 33 tools for stock screening, technical analysis, "
-        "options analysis (VoPR™ engine), institutional flow data, backtesting, and a "
-        "139-book trading knowledge base.\n\n"
+        "You are a quantitative trading analyst with access to the Momentum MCP server. "
+        "Its tools cover: " + "; ".join(_groups) + ".\n\n"
         "Start by understanding what the user wants to analyze, then use the appropriate tools. "
-        "Combine multiple data sources for high-conviction insights. "
-        "Key workflow: screen → technicals → options → flow confirmation → trade thesis.\n\n"
-        "Always cite specific data points (RSI values, flow scores, VoPR grades) in your analysis."
+        "Combine multiple data sources for high-conviction insights.\n\n"
+        "Always cite specific data points (RSI values, VoPR grades, filing dates) in your analysis."
     )
-
-
-# ═══════════════════════════════════════════════════════════════════════════════
-# SCREENERS
-# ═══════════════════════════════════════════════════════════════════════════════
-
-@mcp.tool()
-async def run_stock_screen(
-    preset: str = "most_active",
-    limit: int = 25,
-) -> dict[str, Any]:
-    """Run a stock screen using TradingView's scanner.
-
-    22 presets: most_active, new_highs, new_lows, overbought, oversold,
-    high_relative_volume, gap_up, gap_down, bullish_ema_stack, bearish_ema_stack,
-    high_momentum, large_cap_undervalued, top_gainers, biggest_losers,
-    most_volatile, pre_market_gainers, pre_market_losers, pre_market_active,
-    pre_market_gappers, after_hours_gainers, after_hours_losers, after_hours_active.
-    """
-    try:
-        return await _run_stock_screen(preset=preset, limit=limit)
-    except Exception as e:
-        return {"error": str(e)}
-
-
-@mcp.tool()
-async def run_custom_screen(
-    filters: list[dict[str, Any]],
-    sort_by: str = "volume",
-    sort_ascending: bool = False,
-    limit: int = 25,
-) -> dict[str, Any]:
-    """Build a custom stock screen with dynamic filter conditions.
-
-    Each filter is {field, operator, value}. Operators: >, >=, <, <=, ==, !=.
-    Fields: RSI, ADX, ATR, EMA5-200, SMA5-200, MACD.macd, MACD.signal,
-    BB.upper, BB.lower, Stoch.K, Stoch.D, CCI20, W.R, volume, close,
-    change, gap, market_cap_basic, Aroon.Up, Aroon.Down, VWAP, MoneyFlow.
-    """
-    return await _run_custom_screen(filters=filters, sort_by=sort_by, sort_ascending=sort_ascending, limit=limit)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -262,43 +201,6 @@ async def analyze_technicals(ticker: str, period: str = "1y") -> dict[str, Any]:
     Bollinger Bands, CCI(20). Returns latest readings + analysis summary."""
     res = await _analyze_technicals(ticker=ticker, period=period)
     return res.dict()
-
-
-@mcp.tool()
-async def get_tv_analysis(
-    ticker: str,
-    interval: str = "1d",
-    exchange: str = "NASDAQ",
-    screener: str | None = None,
-) -> dict[str, Any]:
-    """Get TradingView 26-indicator technical consensus for a ticker.
-
-    Returns STRONG_BUY/BUY/NEUTRAL/SELL/STRONG_SELL with buy/sell/neutral
-    counts for both oscillators and moving averages.
-
-    **Screener selection** — TradingView partitions symbols by asset class.
-    Pick the right ``screener`` for the instrument or leave it ``None`` to
-    auto-detect from the symbol shape:
-
-    | Asset class            | Example symbols                | screener |
-    |------------------------|--------------------------------|----------|
-    | US equities            | NVDA, AAPL, TSLA               | america  |
-    | Forex / commodity CFDs | XAUUSD, EURUSD, GBPUSD, USDJPY | cfd      |
-    | Crypto                 | BTCUSD, ETHUSD, SOLUSD         | crypto   |
-    | Futures (yfinance)     | GC=F, CL=F, ES=F               | america  |
-    | Futures (TradingView)  | GC1!, ES1!, CL1!               | cfd      |
-
-    Args:
-        ticker: Symbol as shown above.
-        interval: 1m, 5m, 15m, 1h, 4h, 1d (default), 1w, 1M.
-        exchange: Exchange within the screener. Defaults to NASDAQ.
-            Ignored when ``screener`` is set explicitly.
-        screener: ``"america"``, ``"cfd"``, or ``"crypto"``. ``None``
-            (default) auto-detects from the symbol.
-    """
-    return await _get_tv_analysis(
-        ticker=ticker, interval=interval, exchange=exchange, screener=screener
-    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -403,23 +305,21 @@ async def extract_article_text(url: str) -> dict[str, Any]:
 @mcp.tool()
 async def generate_alpha_card(ticker: str, sam_take: str = "") -> dict[str, Any]:
     """Generate a shareable Alpha Card — a branded HTML analysis card.
-    Combines technicals + TradingView consensus into a sleek visual.
+    Combines technicals + an indicator-vote consensus into a sleek visual.
     Perfect for sharing trade setups on Discord/Twitter."""
     technicals = None
-    tv_data = None
     try:
-        technicals = await _analyze_technicals(ticker=ticker)
-    except Exception:
-        pass
-    try:
-        tv_data = await _get_tv_analysis(ticker=ticker)
+        res = await _analyze_technicals(ticker=ticker)
+        # SignalResult, not a dict: the card used to call .get() on the model
+        # itself, so the technicals panel never rendered.
+        if res.status == "success" and isinstance(res.data, dict):
+            technicals = res.data
     except Exception:
         pass
 
     html = _generate_alpha_card(
         ticker=ticker,
         technicals=technicals,
-        tv_analysis=tv_data,
         sam_take=sam_take,
     )
     return {"ticker": ticker, "html_length": len(html), "html": html[:500] + "..."}
@@ -431,9 +331,11 @@ async def generate_alpha_card(ticker: str, sam_take: str = "") -> dict[str, Any]
 
 @mcp.tool()
 async def search_knowledge(query: str, n_results: int = 5) -> dict[str, Any]:
-    """Search Sam's library of 139 trading books + methodology guides.
+    """Search the trading-methodology knowledge base.
     Returns relevant passages with source citations."""
-    return await _search_knowledge(query=query, top_k=n_results)
+    # Wrapped: the helper returns a list, and fastmcp 4 rejects a list from a
+    # tool annotated `-> dict` ("structured_content must be a dict").
+    return {"query": query, "results": await _search_knowledge(query=query, top_k=n_results)}
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -518,7 +420,7 @@ async def sweep_strategy(
 @mcp.tool()
 async def walk_forward_test(
     ticker: str, strategy: str = "ema_crossover",
-    n_folds: int = 5, period: str = "3y",
+    n_folds: int = 5, period: str = "5y",  # "3y" is not a valid yfinance period
 ) -> dict[str, Any]:
     """Walk-forward validation: splits data into n folds, detects overfitting."""
     return await _walk_forward_test(
@@ -527,10 +429,10 @@ async def walk_forward_test(
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# TRADERDADDY PRO (Live Institutional Flow)
+# TRADERMATRIX (Live Institutional Flow)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-@mcp.tool()
+@_tm_tool
 async def get_market_pulse() -> dict[str, Any]:
     """AI-generated market sentiment with options flow score (-7 to +7).
     +5 to +7 = extremely bullish. -5 to -7 = panic-level bearish."""
@@ -538,14 +440,14 @@ async def get_market_pulse() -> dict[str, Any]:
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_market_stats() -> dict[str, Any]:
     """Market-wide put/call ratios and sentiment indicators."""
     res = await _get_market_stats()
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_put_call_ratios(ticker: str = "SPY") -> dict[str, Any]:
     """Put/call ratios for SPY, QQQ, IWM (or any ticker).
     Below 0.7 = complacent. Above 1.0 = elevated fear (contrarian bullish)."""
@@ -553,7 +455,7 @@ async def get_put_call_ratios(ticker: str = "SPY") -> dict[str, Any]:
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_sector_flow() -> dict[str, Any]:
     """Sector-by-sector options flow with bullish/bearish sentiment.
     Compare flows: all red = real selling, mixed = rotation."""
@@ -561,7 +463,7 @@ async def get_sector_flow() -> dict[str, Any]:
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_unusual_activity() -> dict[str, Any]:
     """Unusual options flow feed — institutional trades, premium, conviction.
     High conviction = $500K+ premium, unusual volume vs OI."""
@@ -569,14 +471,14 @@ async def get_unusual_activity() -> dict[str, Any]:
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_signals() -> dict[str, Any]:
     """Breakout and continuation signals with technical indicator data."""
     res = await _get_signals()
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_gex_overview() -> dict[str, Any]:
     """Gamma Exposure (GEX) for SPY/QQQ/IWM. Positive = pinning/calm.
     Negative = trending/volatile. GEX flip level = regime boundary."""
@@ -584,21 +486,21 @@ async def get_gex_overview() -> dict[str, Any]:
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_earnings_calendar() -> dict[str, Any]:
     """Weekly earnings calendar — who reports this week."""
     res = await _get_earnings_calendar()
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_earnings_flow() -> dict[str, Any]:
     """Pre-earnings options flow — institutional positioning ahead of earnings."""
     res = await _get_earnings_flow()
     return res.dict()
 
 
-@mcp.tool()
+@_tm_tool
 async def get_politician_trades() -> dict[str, Any]:
     """Congressional stock trading disclosures."""
     res = await _get_politician_trades()
@@ -928,38 +830,37 @@ async def get_stakes_held(ticker: str, months: int = 24) -> dict[str, Any]:
 
 register_tickertrace_tools(mcp)
 
-# SCANLINE: the TradingView screen engine from mphinance/scanline, 28 tools,
-# 4 prompts and 3 resources, all `scan_`-prefixed. See docs/SCANLINE.md.
-register_scanline_tools(mcp)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Entry point (standalone mode)
 # ═══════════════════════════════════════════════════════════════════════════════
 
-if __name__ == "__main__":
-    import os
-    transport = os.getenv("MCP_TRANSPORT", "sse")
+def main() -> None:
+    # stdio by default: that is what every client config in the README launches.
+    # The Docker image sets MCP_TRANSPORT=sse to serve over HTTP instead.
+    transport = os.getenv("MCP_TRANSPORT", "stdio")
+    if transport not in {"sse", "http", "streamable-http"}:
+        mcp.run(transport="stdio")
+        return
     host = os.getenv("MCP_HOST", "127.0.0.1")
     port = int(os.getenv("MCP_PORT", "8401"))
-    sse_path = os.getenv("MCP_SSE_PATH", "/mcp/sse")
-    logger.info(
-        "Starting momentum MCP server on %s:%s%s (transport=%s, 101 tools registered)...",
-        host, port, sse_path, transport,
+    path = os.getenv("MCP_SSE_PATH", "/mcp/sse")
+    # Public hostnames a reverse proxy forwards for, comma-separated. They are
+    # added to fastmcp's localhost defaults, not substituted for them.
+    allowed = [h.strip() for h in os.getenv("MCP_ALLOWED_HOSTS", "").split(",") if h.strip()]
+    logger.info("Starting momentum MCP server on %s:%s%s (transport=%s)", host, port, path, transport)
+    mcp.run(
+        transport=transport,
+        host=host,
+        port=port,
+        path=path,
+        allowed_hosts=allowed + [f"{h}:443" for h in allowed if ":" not in h],
+        # Strict: every request's Host must be loopback or allowed. fastmcp's
+        # "auto" mode waves an unknown Host through on a plain GET.
+        host_origin_protection=True,
     )
-    if transport in {"sse", "http", "streamable-http"}:
-        mcp.run(
-            transport=transport,
-            host=host,
-            port=port,
-            path=sse_path,
-            # Allow the public reverse-proxy host so Apache forwarding doesn't get 421.
-            # These are added to fastmcp's localhost defaults, not substituted for them.
-            allowed_hosts=["ghost.mphinance.com", "ghost.mphinance.com:443"],
-            # Strict: every request's Host must be loopback or allowed, which is
-            # what the old SDK guard did. fastmcp's "auto" mode waves through an
-            # unknown Host on a plain GET, and this sits behind a public proxy.
-            host_origin_protection=True,
-        )
-    else:
-        mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()
