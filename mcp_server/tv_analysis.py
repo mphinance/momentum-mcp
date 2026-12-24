@@ -34,7 +34,7 @@ INTERVAL_MAP = {
 # Crypto ticker prefixes that indicate a crypto asset (vs. a forex pair).
 _CRYPTO_PREFIXES = (
     "BTC", "ETH", "SOL", "XRP", "ADA", "DOGE", "BNB", "MATIC", "DOT",
-    "AVAX", "LINK", "LTC", "BCH", "XLM", "TRX", "ATOM",
+    "AVAX", "LINK", "LTC", "BCH", "XLM", "TRX", "ATOM", "XNO",
 )
 
 # Default exchanges to try per TradingView screener.
